@@ -125,6 +125,7 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 			continue // Pacing is the Bind's responsibility; see [conn.ReceiveFunc].
 		}
 
+		device.awg.ASecMux.RLock()
 		// handle each packet in the batch
 		for _, meta := range packets[:count] {
 			if meta.Size < MinMessageSize {
@@ -134,7 +135,46 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 			// check size of packet
 
 			packet := meta.Bytes(buf.slab)
-			msgType, _ := parseTypeField(packet)
+			var msgType uint32
+			if device.isAWG() {
+				// AmneziaWG magic headers use all 32 bits of the type field
+				if assumedMsgType, ok := packetSizeToMsgType[meta.Size]; ok {
+					junkSize := msgTypeToJunkSize[assumedMsgType]
+					// transport size can align with other header types;
+					// making sure we have the right msgType
+					msgType = binary.LittleEndian.Uint32(packet[junkSize : junkSize+4])
+					if msgType == assumedMsgType {
+						// the junk stays in the slab, in front of the packet
+						meta.Offset += junkSize
+						meta.Size -= junkSize
+						packet = meta.Bytes(buf.slab)
+					} else {
+						device.log.Verbosef("transport packet lined up with another msg type")
+						msgType = binary.LittleEndian.Uint32(packet[:4])
+					}
+				} else {
+					transportJunkSize := device.awg.ASecCfg.TransportHeaderJunkSize
+					if transportJunkSize+4 > meta.Size {
+						device.log.Verbosef("aSec: packet too small for transport junk header")
+						continue
+					}
+					msgType = binary.LittleEndian.Uint32(packet[transportJunkSize : transportJunkSize+4])
+					if msgType != MessageTransportType {
+						// probably a junk packet
+						device.log.Verbosef("aSec: Received message with unknown type: %d", msgType)
+						continue
+					}
+
+					// the junk stays in the slab, in front of the packet: the
+					// packet is decrypted in place and written to the tun from
+					// its own offset
+					meta.Offset += transportJunkSize
+					meta.Size -= transportJunkSize
+					packet = meta.Bytes(buf.slab)
+				}
+			} else {
+				msgType, _ = parseTypeField(packet)
+			}
 
 			switch msgType {
 
@@ -234,6 +274,7 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 				handshakeElem.buffer.decRef()
 			}
 		}
+		device.awg.ASecMux.RUnlock()
 		for peer, elemsContainer := range elemsByPeer {
 			peer.queueInboundIfRunning(elemsContainer)
 			delete(elemsByPeer, peer)

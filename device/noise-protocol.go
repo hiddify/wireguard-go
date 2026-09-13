@@ -57,10 +57,17 @@ const (
 )
 
 const (
-	MessageInitiationType  = 1
-	MessageResponseType    = 2
-	MessageCookieReplyType = 3
-	MessageTransportType   = 4
+	DefaultMessageInitiationType  uint32 = 1
+	DefaultMessageResponseType    uint32 = 2
+	DefaultMessageCookieReplyType uint32 = 3
+	DefaultMessageTransportType   uint32 = 4
+)
+
+var (
+	MessageInitiationType  uint32 = DefaultMessageInitiationType
+	MessageResponseType    uint32 = DefaultMessageResponseType
+	MessageCookieReplyType uint32 = DefaultMessageCookieReplyType
+	MessageTransportType   uint32 = DefaultMessageTransportType
 )
 
 const (
@@ -106,6 +113,11 @@ func parseTypeField(b []byte) (uint32, bool) {
 		return 0, false
 	}
 	v := binary.LittleEndian.Uint32(b)
+	if !standardMessageTypes() {
+		// AmneziaWG magic headers use all 32 bits of the type field, and its
+		// handshake has no retry bit.
+		return v, false
+	}
 	return v & messageTypeMask, (v & handshakeRetryMask) != 0
 }
 
@@ -116,6 +128,20 @@ func putTypeField(b []byte, typ uint32, isRetry bool) {
 	}
 	binary.LittleEndian.PutUint32(b, typ|m)
 }
+
+// standardMessageTypes reports whether the message types are WireGuard's own,
+// and not the magic headers of AmneziaWG.
+func standardMessageTypes() bool {
+	return MessageInitiationType == DefaultMessageInitiationType &&
+		MessageResponseType == DefaultMessageResponseType &&
+		MessageCookieReplyType == DefaultMessageCookieReplyType &&
+		MessageTransportType == DefaultMessageTransportType
+}
+
+var (
+	packetSizeToMsgType map[int]uint32
+	msgTypeToJunkSize   map[uint32]int
+)
 
 /* Type is an 8-bit field, followed by 3 nul bytes,
  * by marshalling the messages in little-endian byteorder
