@@ -572,10 +572,6 @@ func (peer *Peer) waitQueueActors() {
 func (peer *Peer) Stop() {
 	peer.state.Lock()
 	defer peer.state.Unlock()
-	select {
-	case peer.device.stopCh <- 1: //H
-	default:
-	}
 	if !peer.runningState.isRunning.Swap(false) {
 		return
 	}
