@@ -323,8 +323,9 @@ again:
 	}
 	if err == nil {
 		port = v6port
+	} else if len(v4conns) > 0 { //H: keep IPv4 when IPv6 cannot be opened (off, or no IPv6 on the bound interface)
+		v6conns = nil //H
 	} else if !errors.Is(err, syscall.EAFNOSUPPORT) {
-		closeConns(v4conns)
 		return nil, 0, err
 	}
 
