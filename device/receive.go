@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/sagernet/wireguard-go/conn"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -96,6 +97,7 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 		bufDirty    bool
 		err         error
 		count       int
+		deathSpiral int //H
 		elemsByPeer = make(map[*Peer]*QueueInboundElementsContainer, maxBatchSize)
 	)
 
@@ -122,8 +124,17 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 				device.scheduleBindUpdate()
 				return
 			}
-			continue // Pacing is the Bind's responsibility; see [conn.ReceiveFunc].
+			// Upstream retries for ever and leaves the pacing to the bind. A socket
+			// that fails for good would then never receive again, and spin on a bind
+			// that does not pace. After ten errors in a row, reopen the bind. //H
+			if deathSpiral < 10 { //H
+				deathSpiral++ //H
+				continue      // Pacing is the Bind's responsibility; see [conn.ReceiveFunc].
+			} //H
+			device.scheduleBindUpdateAfter(time.Second) //H: nothing else restarts this routine
+			return                                      //H
 		}
+		deathSpiral = 0 //H
 
 		device.awg.ASecMux.RLock()
 		// handle each packet in the batch
