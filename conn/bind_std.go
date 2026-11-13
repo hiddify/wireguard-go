@@ -49,6 +49,7 @@ type StdNetBind struct {
 	egressProvider      EgressProvider
 	onRead              func(size int)
 	onWrite             func(size int)
+	ephemeralPort       uint16 //H: the port the last Open without one picked, see h_bind_std_port.go
 	reservedAccess      sync.RWMutex
 	reservedForEndpoint map[netip.AddrPort][3]uint8
 
@@ -292,6 +293,7 @@ func (s *StdNetBind) Open(uport uint16) ([]ReceiveFunc, uint16, error) {
 		return nil, 0, ErrBindAlreadyOpen
 	}
 	s.msgx.reset()
+	uport = s.requestedPort(uport) //H
 
 	if s.config.sockets < 1 {
 		return nil, 0, fmt.Errorf("%d bind sockets requested, must be at least 1", s.config.sockets)
@@ -315,7 +317,7 @@ again:
 	}
 
 	// Listen on the same port as we're using for ipv4.
-	v6conns, v6port, err := s.bindGroup("udp6", port, ns)
+	v6conns, v6port, err := s.bindGroup("udp6", ipv6Port(uport, port), ns) //H
 	if uport == 0 && errors.Is(err, syscall.EADDRINUSE) && tries < 100 {
 		closeConns(v4conns)
 		tries++
@@ -328,6 +330,7 @@ again:
 	} else if !errors.Is(err, syscall.EAFNOSUPPORT) {
 		return nil, 0, err
 	}
+	port = int(s.openedPort(uport, len(v4conns) > 0, v4port, port)) //H
 
 	var (
 		v4, v6 []*stdNetSocket
