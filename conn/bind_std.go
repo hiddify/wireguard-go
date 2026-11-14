@@ -86,6 +86,8 @@ type stdNetSocket struct {
 
 	txOffload atomic.Bool // shared by concurrent [MultiSocketBind.SendTo] calls
 	rxOffload bool
+
+	pace receivePace //H: of this socket's receives, see h_receive_pace.go
 }
 
 func (s *StdNetBind) newSocket(c *net.UDPConn, isV6 bool) (*stdNetSocket, error) {
@@ -474,6 +476,7 @@ func (s *stdNetSocket) receiveIP(
 			(*msgs)[i].OOB = (*msgs)[i].OOB[:cap((*msgs)[i].OOB)]
 			rem = rem[end:]
 		}
+		s.pace.before() //H: a busy tunnel's datagrams are taken many at a call
 		numMsgs, err = s.pc.ReadBatch((*msgs)[:usedMsgs], 0)
 		if err != nil {
 			return 0, err
@@ -488,7 +491,11 @@ func (s *stdNetSocket) receiveIP(
 		}
 		numMsgs = 1
 	}
-	return fillReceivedPackets((*msgs)[:numMsgs], maxDatagramSize, packets, s.rxOffload, getGSOSize)
+	n, err = fillReceivedPackets((*msgs)[:numMsgs], maxDatagramSize, packets, s.rxOffload, getGSOSize)
+	if runtime.GOOS == "linux" || runtime.GOOS == "android" { //H
+		s.pace.afterRead(n, numMsgs < usedMsgs) //H: the datagrams, the coalesced ones split
+	} //H
+	return n, err
 }
 
 func socketName(family string, i, total int) string {
