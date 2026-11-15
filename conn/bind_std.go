@@ -68,6 +68,8 @@ type StdNetBind struct {
 
 	blackhole4 bool
 	blackhole6 bool
+
+	hSent atomic.Int64 //H: datagrams sent, all along, see h_receive_pace.go
 }
 
 // stdNetSocket is one UDP socket. See [WithSockets].
@@ -92,6 +94,7 @@ type stdNetSocket struct {
 
 func (s *StdNetBind) newSocket(c *net.UDPConn, isV6 bool) (*stdNetSocket, error) {
 	sock := &stdNetSocket{conn: c, isV6: isV6, messagePool: &s.messagePool}
+	sock.pace.sent = &s.hSent //H
 	tx, rx := supportsUDPOffload(c)
 	sock.txOffload.Store(tx)
 	sock.rxOffload = rx
@@ -593,6 +596,7 @@ func (s *StdNetBind) sendBufs(flow int, bufs [][]byte, endpoint Endpoint, offset
 		}
 		bufs = bufs[IdealBatchSize:]
 	}
+	s.hSent.Add(int64(len(bufs))) //H
 	if s.onWrite != nil && len(bufs) > 0 {
 		s.onWrite(len(bufs[0]) - offset)
 	}

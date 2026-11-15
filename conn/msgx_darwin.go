@@ -255,6 +255,7 @@ func (s *StdNetBind) makeReceiveMsgX(sock *stdNetSocket) ReceiveFunc {
 		iovs:  make([]unix.Iovec, msgXBatchSize),
 		names: make([]unix.RawSockaddrInet6, msgXBatchSize),
 	}
+	state.pace.sent = &s.hSent //H
 	return func(slab []byte, packets []ReceivedPacket) (int, error) {
 		// The endpoint is stored before the flag is raised, so reading the flag
 		// first never pairs a connected socket with a stale endpoint.
