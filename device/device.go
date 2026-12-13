@@ -6,6 +6,7 @@
 package device
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -48,6 +49,7 @@ type Device struct {
 		bind          conn.Bind // bind interface
 		netlinkCancel *rwcancel.RWCancel
 		port          uint16 // listening port
+		requestedPort uint16
 		fwmark        uint32 // mark value (0 = disabled)
 		brokenRoaming bool
 		rebindPending atomic.Bool
@@ -767,7 +769,7 @@ func (device *Device) BindUpdate() error {
 	var recvFns []conn.ReceiveFunc
 	netc := &device.net
 
-	recvFns, netc.port, err = netc.bind.Open(netc.port)
+	recvFns, netc.port, err = netc.bind.Open(cmp.Or(netc.port, netc.requestedPort))
 	if err != nil {
 		netc.port = 0
 		return err
