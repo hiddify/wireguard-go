@@ -555,6 +555,9 @@ func (bind *WinRingBind) SendWithoutModify(bufs [][]byte, endpoint Endpoint, off
 	if !ok {
 		return ErrWrongEndpointType
 	}
+	bind.reservedAccess.RLock()
+	reserved, reservedLoaded := bind.reservedForEndpoint[nend.unmappedAddrPort()]
+	bind.reservedAccess.RUnlock()
 	bind.mu.RLock()
 	defer bind.mu.RUnlock()
 	for _, buf := range bufs {

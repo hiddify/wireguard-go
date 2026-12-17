@@ -6,6 +6,7 @@
 package device
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/netip"
@@ -1120,7 +1121,7 @@ func (device *Device) BindUpdate() error {
 	var recvFns []conn.ReceiveFunc
 	netc := &device.net
 
-	recvFns, netc.port, err = netc.bind.Open(netc.port)
+	recvFns, netc.port, err = netc.bind.Open(cmp.Or(netc.port, netc.configuredPort))
 	if err != nil {
 		netc.port = 0
 		return err
