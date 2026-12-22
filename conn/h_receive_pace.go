@@ -2,6 +2,7 @@ package conn
 
 import (
 	"os"
+	"runtime"
 	"sync/atomic"
 	"time"
 )
@@ -36,13 +37,28 @@ const (
 	receivePaceFrom     = 4000                   // datagrams a second from which receives are paced
 	receivePaceBatch    = 24                     // datagrams a paced receive aims to find waiting
 	receivePaceBatchMax = 64                     // and at most: what a socket buffer of the default size holds
-	receivePaceMinWait  = 250 * time.Microsecond // the shortest wait worth a timer
 	receivePaceMaxWait  = time.Millisecond       // the longest: what a busy tunnel's packets may be late by
 	receivePaceWindow   = 25 * time.Millisecond  // the rate is measured over this long
 	receivePaceSlack    = 500 * time.Microsecond // a wait that took twice as long and this much more was not kept by the system
 	receivePaceOffFor   = 30 * time.Second       // how long pacing stays off after waits that came late
 	receivePaceLateMax  = 3                      // late waits in a row before it goes off
 )
+
+// receivePaceMinWait is the shortest wait used.
+var receivePaceMinWait = receivePaceMinWaitOn(runtime.GOOS)
+
+// receivePaceMinWaitOn is the shortest wait worth a timer that the system keeps.
+//
+// On Linux and Android a sleep of less than a millisecond takes one: the runtime waits for its next
+// timer in epoll_wait, which counts milliseconds. A wait of 250 µs took 1.1 ms there, which counted
+// as late, and from about 80,000 datagrams a second on three of them turned pacing off for every
+// socket. It would also gather four times what it was reckoned to, more than receivePaceBatchMax.
+func receivePaceMinWaitOn(goos string) time.Duration {
+	if goos == "linux" || goos == "android" {
+		return time.Millisecond
+	}
+	return 250 * time.Microsecond
+}
 
 // receivePaceCameLate reports a wait of wait that took took: the system did not keep it. A
 // machine whose processors are all busy wakes a sleeper late, and then every wait costs more
@@ -58,8 +74,11 @@ var receivePacingOff atomic.Int64
 // receivePacingDisabled turns it off for good: HIDDIFY_NO_READ_PACE=1, to compare with and without.
 var receivePacingDisabled = os.Getenv("HIDDIFY_NO_READ_PACE") == "1"
 
-// receivePaceSleep is the wait; a test makes it late.
-var receivePaceSleep = time.Sleep
+// receivePaceSleep is the wait and receivePaceNow the clock; a test sets its own.
+var (
+	receivePaceSleep = time.Sleep
+	receivePaceNow   = time.Now
+)
 
 // receivePace is the pacing of one socket's receives. Only the goroutine that receives uses it.
 type receivePace struct {
@@ -77,13 +96,13 @@ func (p *receivePace) before() {
 	if p.wait == 0 || !p.drained {
 		return
 	}
-	started := time.Now()
+	started := receivePaceNow()
 	if started.UnixNano() < receivePacingOff.Load() {
 		p.wait = 0
 		return
 	}
 	receivePaceSleep(p.wait)
-	if !receivePaceCameLate(p.wait, time.Since(started)) {
+	if !receivePaceCameLate(p.wait, receivePaceNow().Sub(started)) {
 		p.late = 0
 		return
 	}
@@ -106,7 +125,7 @@ func (p *receivePace) afterRead(n int, drained bool) {
 	if n <= 0 || receivePacingDisabled {
 		return
 	}
-	now := time.Now()
+	now := receivePaceNow()
 	if p.start.IsZero() {
 		p.start = now
 	}
