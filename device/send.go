@@ -176,9 +176,9 @@ func (peer *Peer) SendPriorityMessage() {
 }
 
 func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
-	if !isRetry {
-		peer.timers.handshakeAttempts.Store(0)
-	}
+	if !isRetry && peer.handshakeAwaitsRetry() { //H
+		return nil //H
+	} //H
 
 	peer.handshake.mutex.RLock()
 	if sinceIncludingSleep(peer.handshake.lastSentHandshake) < RekeyTimeout {
@@ -198,6 +198,9 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
 	peer.handshakeOnUserSend.Store(false)
 	peer.handshake.lastSentHandshake = time.Now()
 	peer.handshake.mutex.Unlock()
+	if !isRetry { //H: was above the limit, so each packet that waited for the handshake reset the count
+		peer.timers.handshakeAttempts.Store(0)
+	}
 
 	candidates := peer.resolveEndpoints()
 

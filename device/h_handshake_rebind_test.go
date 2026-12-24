@@ -150,3 +150,41 @@ func TestH_HandshakeRebindDebounced(t *testing.T) {
 		t.Fatalf("rebound twice in one cycle: %v", opens)
 	}
 }
+
+// Packets that wait for a handshake leave its retries to the timer. Each reset the count of
+// retries, and sent a handshake of its own before the timer did, so the bind of a dead 5-tuple
+// was never opened again while there was traffic.
+func TestH_TrafficDoesNotRestartHandshakeRetries(t *testing.T) {
+	peer, bind := hRecordDevice(t)
+	peer.SendHandshakeInitiation(false)
+	bind.wait(t, 1)
+	peer.timers.handshakeAttempts.Store(2)
+	for _, age := range []time.Duration{time.Second, RekeyTimeout + 50*time.Millisecond} {
+		hBackdate(peer, age)
+		peer.SendHandshakeInitiation(false)
+		if attempts := peer.timers.handshakeAttempts.Load(); attempts != 2 || len(bind.initiations()) != 1 {
+			t.Fatalf("a packet %v after the handshake: %d retries counted, %d handshakes sent", age, attempts, len(bind.initiations()))
+		}
+	}
+	peer.ExpireCurrentKeypairs() // a new address, or a new path: the handshake goes at once
+	peer.SendHandshakeInitiation(false)
+	bind.wait(t, 2)
+	if attempts := peer.timers.handshakeAttempts.Load(); attempts != 0 {
+		t.Fatalf("a new handshake starts with %d retries", attempts)
+	}
+}
+
+// The retry that opens the bind again goes out once, from the new socket.
+func TestH_EarlyRebindSendsItsRetry(t *testing.T) {
+	peer, bind := hRecordDevice(t)
+	peer.timers.handshakeAttempts.Store(earlyRebindAttempts - 1)
+	expiredRetransmitHandshake(peer)
+	bind.wait(t, 1)
+	time.Sleep(50 * time.Millisecond)
+	if sent := bind.initiations(); len(sent) != 1 || sent[0] != 2 {
+		t.Fatalf("the retries left from the openings %v of the bind, want one from the second", sent)
+	}
+	if !peer.timers.retransmitHandshake.IsPending() {
+		t.Fatal("no retry follows")
+	}
+}

@@ -148,15 +148,15 @@ func expiredRetransmitHandshake(peer *Peer) {
 		peer.noteSessionHandshakeStopped()
 		peer.rebindAfterFailedHandshake("giveup") //H
 	} else {
-		attempts := peer.timers.handshakeAttempts.Add(1)            //H
-		if attempts >= earlyRebindAttempts && peer.sessionStale() { //H
-			peer.rebindAfterFailedHandshake("early") //H
-		} //H
+		attempts := peer.timers.handshakeAttempts.Add(1) //H
 		peer.device.log.Verbosef("%s - Handshake did not complete after %d seconds, retrying (try %d)", peer, int(RekeyTimeout.Seconds()), peer.timers.handshakeAttempts.Load()+1)
 
 		/* We clear the endpoint address src address, in case this is the cause of trouble. */
 		peer.markEndpointSrcForClearing()
 
+		if attempts >= earlyRebindAttempts && peer.sessionStale() && peer.rebindAfterFailedHandshake("early") { //H
+			return //H: the rebind sends this retry, from the new socket
+		} //H
 		peer.SendHandshakeInitiation(true)
 	}
 }
