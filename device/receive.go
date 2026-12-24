@@ -137,6 +137,7 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 		deathSpiral = 0 //H
 
 		device.awg.ASecMux.RLock()
+		copyPackets := copyTransport || copyHandshake && hMostlyEmpty(count, buf.slab) //H
 		// handle each packet in the batch
 		for _, meta := range packets[:count] {
 			if meta.Size < MinMessageSize {
@@ -222,7 +223,7 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 				// create work element
 				peer := value.peer
 				elem := device.GetInboundElement()
-				if copyTransport && len(packet) <= smallPacketBufSize {
+				if copyPackets && len(packet) <= smallPacketBufSize { //H
 					elem.buffer = device.getSmallPacketBuf()
 					elem.packet = elem.buffer.slab[:copy(elem.buffer.slab, packet)]
 					elem.packetMeta = conn.ReceivedPacket{Size: len(packet), Endpoint: meta.Endpoint}
