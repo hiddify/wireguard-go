@@ -140,6 +140,9 @@ func (device *Device) RoutineReceiveIncoming(recvName string, maxBatchSize int, 
 		// handle each packet in the batch
 		for _, meta := range packets[:count] {
 			if meta.Size < MinMessageSize {
+				if meta.Size == warpRefusalSize { //H
+					device.receiveWarpRefusal(meta.Bytes(buf.slab), meta.Endpoint) //H
+				} //H
 				continue
 			}
 

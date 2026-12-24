@@ -44,6 +44,7 @@ type Peer struct {
 	rxBytes             atomic.Uint64 // bytes received from peer
 	lastHandshakeNano   atomic.Int64  // nanoseconds since epoch
 	handshakeOnUserSend atomic.Bool   // attempt handshake following next outbound transport
+	warpRefusalPending  atomic.Bool   //H: see renewRefusedSession
 
 	sessionState struct {
 		sync.Mutex
